@@ -202,15 +202,17 @@
                 txtRetryNoMatchDays: 'RetryNoMatchDays'
             };
 
-            function subsRoRequest(method, path) {
-                return fetch(ApiClient.getUrl('Plugins/SubsRo/' + path), {
-                    method: method,
-                    headers: { 'X-Emby-Token': ApiClient.accessToken() }
+            // ApiClient adds the Authorization header the server expects and rejects with the response.
+            function subsRoRequest(method, path, query) {
+                return ApiClient.ajax({
+                    type: method,
+                    url: ApiClient.getUrl('Plugins/SubsRo/' + path, query)
                 }).then(function (response) {
-                    if (!response.ok) {
-                        throw new Error(path + ' failed with status ' + response.status);
-                    }
                     return response.status === 204 ? null : response.json();
+                }, function (response) {
+                    var error = new Error(path + ' failed with status ' + response.status);
+                    error.status = response.status;
+                    throw error;
                 });
             }
 
@@ -301,23 +303,7 @@
                     });
 
                     // test the API key by calling our proxy endpoint
-                    var validateUrl = ApiClient.getUrl('Plugins/SubsRo/ValidateApiKey', {
-                        apiKey: apiKey
-                    });
-
-                    fetch(validateUrl, {
-                        method: 'GET',
-                        headers: {
-                            'X-Emby-Token': ApiClient.accessToken()
-                        }
-                    }).then(function (response) {
-                        if (!response.ok) {
-                            var error = new Error('API key validation failed with status: ' + response.status);
-                            error.status = response.status;
-                            throw error;
-                        }
-                        return response.json();
-                    }).then(function (quotaData) {
+                    subsRoRequest('GET', 'ValidateApiKey', { apiKey: apiKey }).then(function (quotaData) {
                         console.log('API key validated successfully. Quota:', quotaData);
                         return ApiClient.updatePluginConfiguration(SubsRoConfig.pluginUniqueId, config);
                     }).then(function (result) {
