@@ -9,6 +9,14 @@
         "imageUrl": "https://raw.githubusercontent.com/replsv/jellyfin-subsro/main/logo.png",
         "versions": [
             {
+                "version": "0.4.2",
+                "changelog": "Initial release",
+                "targetAbi": "10.11.5.0",
+                "sourceUrl": "https://github.com/VeltanV/jellyfin-subsro/releases/download/v0.4.2/jellyfin-subsro-0.4.2.zip",
+                "checksum": "18fcc7468ffa27b69000be35662c5416",
+                "timestamp": "2026-12-27T11:46:28Z"
+            },
+            {
                 "version": "0.4.1",
                 "changelog": "- Wait for Jellyfin to read a new file before adding a subtitle (#19)\n- Update manifest.json for version 0.4.0",
                 "targetAbi": "10.11.5.0",
