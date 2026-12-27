@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import os
 import sys
 
 def update_manifest(version, checksum, timestamp, changelog, tag_name):
@@ -13,7 +14,7 @@ def update_manifest(version, checksum, timestamp, changelog, tag_name):
         "version": version,
         "changelog": changelog,
         "targetAbi": "10.11.5.0",
-        "sourceUrl": f"https://github.com/replsv/jellyfin-subsro/releases/download/{tag_name}/jellyfin-subsro-{version}.zip",
+        "sourceUrl": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag_name}/jellyfin-subsro-{version}.zip",
         "checksum": checksum,
         "timestamp": timestamp
     }
