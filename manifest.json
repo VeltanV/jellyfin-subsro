@@ -9,6 +9,14 @@
         "imageUrl": "https://raw.githubusercontent.com/replsv/jellyfin-subsro/main/logo.png",
         "versions": [
             {
+                "version": "0.4.3",
+                "changelog": "- Accept several API keys and fall back to the next one\n- Update manifest.json for version 0.4.2",
+                "targetAbi": "10.11.5.0",
+                "sourceUrl": "https://github.com/VeltanV/jellyfin-subsro/releases/download/v0.4.3/jellyfin-subsro-0.4.3.zip",
+                "checksum": "75bae266e03f1f73136a25103557f782",
+                "timestamp": "2026-12-29T16:42:53Z"
+            },
+            {
                 "version": "0.4.2",
                 "changelog": "Initial release",
                 "targetAbi": "10.11.5.0",
