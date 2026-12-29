@@ -49,7 +49,7 @@ Also, you can decide to build them your own. Details below.
 
 1. Open Jellyfin dashboard
 2. Navigate to **Plugins** → **Subs.ro**
-3. Enter your Subs.ro API key
+3. Enter your Subs.ro API key (or several, separated by commas; the next one is used when a key runs out of quota or is refused)
 4. Click **Save**
 
 ## Usage

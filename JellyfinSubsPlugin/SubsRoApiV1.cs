@@ -27,7 +27,6 @@ public sealed class SubsRoApiV1
     private static readonly TimeSpan ArchiveCacheDuration = TimeSpan.FromDays(1);
     private static readonly TimeSpan ArchiveCleanupInterval = TimeSpan.FromHours(6);
     private const int MaxSearchCacheEntries = 500;
-    private static readonly TimeSpan DefaultQuotaBackoff = TimeSpan.FromMinutes(30);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -43,10 +42,8 @@ public sealed class SubsRoApiV1
         (DateTime Time, SearchResponse Response)
     > _searchCache = new();
     private readonly ConcurrentDictionary<int, SemaphoreSlim> _archiveLocks = new();
-    private readonly object _quotaLock = new();
+    private readonly ApiKeys _apiKeys;
     private long _lastArchiveCleanupTicks;
-    private string? _quotaBlockedKey;
-    private DateTime _quotaBlockedUntil;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SubsRoApiV1"/> class.
@@ -62,6 +59,7 @@ public sealed class SubsRoApiV1
     {
         _httpClientFactory = httpClientFactory;
         _logger = logger;
+        _apiKeys = new ApiKeys(logger);
         _archiveCachePath = Path.Combine(applicationPaths.CachePath, "subsro", "archives");
     }
 
@@ -172,7 +170,11 @@ public sealed class SubsRoApiV1
             cached = await TryReadCachedArchiveAsync(cacheFile, id, cancellationToken)
                 .ConfigureAwait(false);
             return cached
-                ?? await DownloadArchiveAsync(id, apiKey, cacheFile, cancellationToken)
+                ?? await _apiKeys
+                    .TryEachAsync(
+                        apiKey,
+                        key => DownloadArchiveAsync(id, key, cacheFile, cancellationToken)
+                    )
                     .ConfigureAwait(false);
         }
         finally
@@ -215,8 +217,6 @@ public sealed class SubsRoApiV1
         CancellationToken cancellationToken
     )
     {
-        ThrowIfQuotaBlocked(apiKey);
-
         var url = $"{_baseUrl}/subtitle/{id}/download";
 
         using var httpClient = _httpClientFactory.CreateClient("SubsRo");
@@ -243,7 +243,7 @@ public sealed class SubsRoApiV1
                 var content = await response
                     .Content.ReadAsStringAsync(cancellationToken)
                     .ConfigureAwait(false);
-                ThrowIfQuotaExceeded(response, content, apiKey);
+                ThrowIfQuotaExceeded(response, content);
                 ApiErrors.ThrowIfRefused(response.StatusCode, content);
                 _logger.LogWarning(
                     "Failed to download subtitle {Id}: {StatusCode}",
@@ -342,19 +342,26 @@ public sealed class SubsRoApiV1
         }
     }
 
-    private async Task<T?> SendRequestAsync<T>(
+    private Task<T?> SendRequestAsync<T>(
         string url,
         string apiKey,
         CancellationToken cancellationToken,
         bool honorQuotaBlock = true
     )
+        where T : BaseResponse =>
+        _apiKeys.TryEachAsync(
+            apiKey,
+            key => SendWithKeyAsync<T>(url, key, cancellationToken),
+            honorQuotaBlock
+        );
+
+    private async Task<T?> SendWithKeyAsync<T>(
+        string url,
+        string apiKey,
+        CancellationToken cancellationToken
+    )
         where T : BaseResponse
     {
-        if (honorQuotaBlock)
-        {
-            ThrowIfQuotaBlocked(apiKey);
-        }
-
         using var httpClient = _httpClientFactory.CreateClient("SubsRo");
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
 
@@ -378,7 +385,7 @@ public sealed class SubsRoApiV1
         {
             if (!response.IsSuccessStatusCode)
             {
-                ThrowIfQuotaExceeded(response, content, apiKey);
+                ThrowIfQuotaExceeded(response, content);
                 ApiErrors.ThrowIfRefused(response.StatusCode, content);
                 _logger.LogWarning(
                     "API request failed: {StatusCode} - {Content}",
@@ -400,7 +407,7 @@ public sealed class SubsRoApiV1
         }
     }
 
-    private void ThrowIfQuotaExceeded(HttpResponseMessage response, string content, string apiKey)
+    private void ThrowIfQuotaExceeded(HttpResponseMessage response, string content)
     {
         var isQuotaError =
             response.StatusCode == HttpStatusCode.TooManyRequests
@@ -428,35 +435,7 @@ public sealed class SubsRoApiV1
             content
         );
 
-        var message = ApiErrors.ReadMessage(content);
-
-        retryAfter ??= DefaultQuotaBackoff;
-        lock (_quotaLock)
-        {
-            _quotaBlockedKey = apiKey;
-            _quotaBlockedUntil = DateTime.UtcNow + retryAfter.Value;
-        }
-
-        throw new QuotaExceededException(retryAfter, message);
-    }
-
-    /// <summary>
-    /// Fails fast without calling the API while a previous request reported the quota as used
-    /// up. Requests are refused anyway, so there is no point in sending them.
-    /// </summary>
-    private void ThrowIfQuotaBlocked(string apiKey)
-    {
-        TimeSpan remaining;
-        lock (_quotaLock)
-        {
-            remaining = _quotaBlockedUntil - DateTime.UtcNow;
-            if (_quotaBlockedKey != apiKey || remaining <= TimeSpan.Zero)
-            {
-                return;
-            }
-        }
-
-        throw new QuotaExceededException(remaining, "Subs.ro API quota exceeded, not retrying yet");
+        throw new QuotaExceededException(retryAfter, ApiErrors.ReadMessage(content));
     }
 
     private static TimeSpan? GetRetryAfter(RetryConditionHeaderValue? header)

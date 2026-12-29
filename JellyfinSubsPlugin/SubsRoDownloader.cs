@@ -415,8 +415,8 @@ public sealed class SubsRoDownloader : ISubtitleProvider
         else
         {
             _logger.LogInformation(
-                "Subs.ro: API key is configured ({Length} characters)",
-                apiKey.Length
+                "Subs.ro: {Count} API key(s) configured",
+                ApiKeys.Split(apiKey).Length
             );
         }
     }

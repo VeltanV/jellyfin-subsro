@@ -28,7 +28,7 @@
                         <label class="inputLabel inputLabelUnfocused" for="txtApiKey">API Key:</label>
                         <input id="txtApiKey" name="txtApiKey" type="password" is="emby-input" class="emby-input" />
                         <div class="fieldDescription">
-                            Enter your Subs.ro API key here.
+                            Enter your Subs.ro API key here. You can enter several, separated by commas: when one runs out of quota or is refused, the next one is used.
                         </div>
                     </div>
 
@@ -287,10 +287,11 @@
                 ApiClient.getPluginConfiguration(SubsRoConfig.pluginUniqueId).then(function (config) {
                     var apiKey = document.getElementById('txtApiKey').value;
 
-                    // validate API key
-                    if (!apiKey || apiKey.trim() === '' || apiKey.length < 20) {
+                    // one or more keys, split the same way the server does
+                    var keys = apiKey.split(/[,; \t\r\n]+/).filter(Boolean);
+                    if (!keys.length || keys.some(function (key) { return key.length < 20; })) {
                         Dashboard.hideLoadingMsg();
-                        Dashboard.alert('Please enter an API key.');
+                        Dashboard.alert('Please enter an API key. Separate several keys with commas.');
                         return;
                     }
 
@@ -302,8 +303,13 @@
                         config[numbers[id]] = parseInt(document.getElementById(id).value, 10) || 0;
                     });
 
-                    // test the API key by calling our proxy endpoint
-                    subsRoRequest('GET', 'ValidateApiKey', { apiKey: apiKey }).then(function (quotaData) {
+                    // test every API key by calling our proxy endpoint
+                    Promise.all(keys.map(function (key, index) {
+                        return subsRoRequest('GET', 'ValidateApiKey', { apiKey: key }).catch(function (error) {
+                            error.keyName = keys.length > 1 ? 'API key number ' + (index + 1) : 'The API key';
+                            throw error;
+                        });
+                    })).then(function (quotaData) {
                         console.log('API key validated successfully. Quota:', quotaData);
                         return ApiClient.updatePluginConfiguration(SubsRoConfig.pluginUniqueId, config);
                     }).then(function (result) {
@@ -313,7 +319,7 @@
                         console.error('Error validating or saving API key:', error);
                         Dashboard.hideLoadingMsg();
                         if (error.status === 401) {
-                            Dashboard.alert('Error: The API key appears to be invalid. Please check your API key and try again.');
+                            Dashboard.alert('Error: ' + error.keyName + ' appears to be invalid. Please check it and try again.');
                         } else if (error.status >= 500) {
                             Dashboard.alert('Error: Subs.ro is unavailable right now, so the API key could not be checked. Please try again later.');
                         } else {
